@@ -328,17 +328,22 @@ async function showMap() {
     <div id="map"></div>
     <div class="legend"><span><i style="background:#C8362C"></i>${T("Urgent", "عاجل")}</span><span><i style="background:#E0892A"></i>${T("High", "عالي")}</span><span><i style="background:#21B07A"></i>${T("Clean-up", "تنظيف")}</span><span><i style="background:#167A6B"></i>${T("Solved", "تم الحل")}</span><span><i style="background:#5B7C86"></i>${T("Bin", "حاوية")}</span><span><i style="background:#F08A4B"></i>${T("Shop", "متجر")}</span></div>
     <div class="card" style="margin-top:12px"><h3>📥 ${T("Everything visitors sent", "كل ما أرسله الزوار")}</h3><div id="feed"><p class="muted">⏳</p></div></div>`;
+  if (!Lf) { $("#map").innerHTML = `<p style="padding:16px">⚠️ ${T("The map files are missing. Upload the whole “lib” folder (leaflet.js, leaflet.css, images) to the guard GitHub repo.", "ملفات الخريطة مفقودة. ارفع مجلد «lib» كاملاً إلى مستودع الحارس.")}</p>`; }
+  else {
   if (gmap) { gmap.remove(); gmap = null; }
   gmap = Lf.map("map", { preferCanvas: true, zoomControl: true }).setView([24.1016, 53.4839], 12);
-  setBase();
+  setBase(); }
   try { mapData = await api("s.map"); } catch (e) { $("#feed").innerHTML = `<p class="muted">${esc(errT(e.message))}</p>`; return; }
   if (mapData.area && mapData.area.name) { beach = mapData.area; $("#beachName").textContent = beach.name; }
   drawMap(true); drawFeed();
 }
 function setBase() {
+  if (!gmap) return;
   if (baseLayer) gmap.removeLayer(baseLayer);
   baseLayer = sat ? Lf.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Imagery © Esri" })
                   : Lf.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
+  let errs = 0;                        // if the street map is blocked, switch to the satellite map by itself
+  baseLayer.on("tileerror", () => { if (++errs === 4 && !sat) { sat = true; setBase(); layChips(); } });
   baseLayer.addTo(gmap);
 }
 function layChips() {
@@ -350,7 +355,7 @@ function layChips() {
 const mkIcon = (cls, em, size = 34) => Lf.divIcon({ className: "", html: `<div class="mk ${cls}" style="width:${size}px;height:${size}px;font-size:${size * .52}px">${em}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2] });
 function repCls(r) { return r.status === "done" ? "done" : ["rejected", "merged"].includes(r.status) ? "grey" : r.level === "urgent" ? "urgent" : "high"; }
 function drawMap(fit) {
-  layChips();
+  layChips(); if (!gmap) return;
   Object.values(layers).forEach(l => gmap.removeLayer(l)); layers = {}; mkById = {};
   const D = mapData || {}, pts = [];
   if (showOn.bins) { layers.bins = Lf.layerGroup((D.bins || []).map(b => Lf.circleMarker([b.lat, b.lng], { radius: b.src === "tadweer" ? 4 : 7, color: "#fff", weight: b.src === "tadweer" ? 1 : 2, fillColor: b.src === "tadweer" ? "#8AA4AC" : "#2F5D6A", fillOpacity: .95 })
@@ -384,11 +389,11 @@ function popPhotos(root) {
 }
 function drawFeed() {
   const D = mapData || {};
-  const items = [...(D.reports || []).map(r => ({ k: "r" + r.id, t: r.time, html: `<img class="thumb" data-k="r_${esc(r.id)}" alt=""><div><b>${catI(r.category)} ${esc(catN(r.category, r.title))}</b> ${r.demo ? `<span class="pill p-demo">DEMO</span>` : ""}<br>
+  const items = [...(D.reports || []).map(r => ({ k: "r" + r.id, t: r.time, del: r.id, html: `<img class="thumb" data-k="r_${esc(r.id)}" alt=""><div><b>${catI(r.category)} ${esc(catN(r.category, r.title))}</b> ${r.demo ? `<span class="pill p-demo">DEMO</span>` : ""}<br>
       <span class="pill ${r.status === "done" ? "p-done" : ["rejected", "merged"].includes(r.status) ? "p-grey" : "p-" + r.level}">${statT(r.status)} · ${r.severity}/5</span> <span class="muted">${ago(r.time)}</span></div>` })),
     ...(D.collects || []).map(c => ({ k: "c" + c.id, t: c.time, html: `<img class="thumb" data-k="c_${esc(c.id)}_before" alt=""><div><b>♻️ ${T("Clean-up", "تنظيف")}${c.count ? " · " + c.count : ""}</b><br>
       <span class="pill ${c.status === "done" ? "p-done" : "p-grey"}">${statT(c.status)}${c.points ? " · +" + c.points + " ⭐" : ""}</span> <span class="muted">${ago(c.time)}</span></div>` }))].sort((a, b) => b.t - a.t).slice(0, 80);
-  $("#feed").innerHTML = items.length ? items.map(i => `<div class="item" style="cursor:pointer" onclick="focusMk('${i.k}')">${i.html}<span style="font-size:20px">📍</span></div>`).join("") : `<p class="muted">🌊 ${T("Nothing yet.", "لا شيء بعد.")}</p>`;
+  $("#feed").innerHTML = items.length ? items.map(i => `<div class="item" style="cursor:pointer" onclick="focusMk('${i.k}')">${i.html}<span style="font-size:20px">📍</span>${i.del ? `<button class="btn ghost sm" style="flex:none;margin:0" aria-label="${T("Remove", "إزالة")}" onclick="event.stopPropagation();delReport('${esc(i.del)}')">🗑️</button>` : ""}</div>`).join("") : `<p class="muted">🌊 ${T("Nothing yet.", "لا شيء بعد.")}</p>`;
   popPhotos($("#feed"));
 }
 function focusMk(k) {
@@ -499,6 +504,7 @@ function alertCard(a) {
       ${a.status === "new" ? `<button class="btn ghost" onclick="setStatus('${a.id}','accepted')">🏃 ${T("On my way", "في الطريق")}</button>` : ""}
       <button class="btn teal" onclick="setStatus('${a.id}','done')">✅ ${T("Solved", "تم الحل")}</button></div>
       <div class="row" style="margin-top:0"><button class="btn ghost" onclick="showAgency('${a.id}')">🏛️ EAD</button><a class="btn ghost" href="tel:999">🚑 999</a></div>`}
+    <button class="btn ghost sm" style="width:100%;margin-top:8px;color:var(--red)" onclick="delReport('${a.id}')">🗑️ ${T("Remove this case", "إزالة هذه الحالة")}</button>
   </div>`;
 }
 function drawAlerts() {
@@ -541,6 +547,12 @@ async function showAgency(id) {
       <button class="btn ghost" onclick="copyText()">📋 ${T("Copy", "نسخ")}</button>
       <button class="btn teal" onclick="markEad('${a.id}','other',true)">✓ ${T("Mark as reported to EAD", "تعليم كمُبلغ لهيئة البيئة")}</button></div>`;
   popPhotos(main);
+}
+async function delReport(id) {
+  if (!confirm(T("Remove this reported case? It will disappear for all guards.", "إزالة هذه الحالة؟ ستختفي عند جميع الحراس."))) return;
+  try { await api("a.reportDelete", { id }); toast("🗑️ " + T("Removed", "تمت الإزالة"));
+    alerts = alerts.filter(a => a.id !== id); if (mapData) mapData.reports = (mapData.reports || []).filter(r => r.id !== id);
+    view === "map" ? (drawMap(), drawFeed()) : view === "alerts" ? drawAlerts() : null; } catch (e) { toast(errT(e.message)); }
 }
 async function markEad(id, how, go) { try { await api("s.status", { id, status: "ead", how }); const a = alerts.find(x => x.id === id); if (a) a.ead = { time: Date.now(), how }; if (go) { toast("✓ EAD"); showAlerts(); } } catch (e) { toast(errT(e.message)); } }
 async function shareReport(id) {
