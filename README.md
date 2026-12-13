@@ -1,9 +1,16 @@
-# Save My Beach – Beach Guard (separate site) · حارس الشاطئ
-Only for beach guards. Visitors use the other site (the Save My Beach app) and have no link to this one.
-* `index.html` – the guard app: log in with the pass code, live map of every report and clean-up with photos, dangerous alerts, tag bins, report to EAD, shop discounts.
-* Demo account (view only): code `2026` (server secret `DEMO_CODE` changes it, `off` turns it off).
-* Each guard registers once (name, username, password + the beach pass code = the `GUARD_CODE` secret, or `ADMIN_CODE`), then signs in with username and password. Alerts go to the nearest guard who is signed in.
-* The supervisor can still log in with only the pass code ("Pass code" tab).
-* Server: the same Cloudflare Worker as the visitor app. Add this site's address to the worker's `ALLOWED_ORIGIN`, separated by a comma.
-* `fonts/` (SIL Open Font License), `lib/` (Leaflet, BSD-2), `icons/`.
-No secrets are stored in this repo.
+# Save My Beach – Beach Guard app
+
+The web app for beach guards (phone or computer).
+
+- Alerts: photo, place, danger level and directions for every unsafe report. Guards never see who reported it.
+- Live map of alerts and bins. Visitor clean-ups show only as a number, never as a location.
+- Tag a bin: stand next to a bin, take a photo and save its GPS location (geotagging).
+- Guards create their own account with the guard pass code (`GUARD_CODE` on the server).
+
+## Install
+1. Open `guard.html` and set `const API_URL = "https://<your-worker>.workers.dev";` (line ~820).
+2. Put all files in a new GitHub repository (keep `fonts` and `icons`).
+3. Render.com → New → Static Site → pick the repository → Build command: empty → Publish directory: `.` → Create.
+4. Open the site: `index.html` forwards to `guard.html`. Sign up with the guard pass code, then tag your bins.
+
+Demo (view-only by default): open `guard.html?demo=1` or use the demo code (`DEMO_CODE`, default 2026).
