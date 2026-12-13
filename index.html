@@ -981,6 +981,7 @@ async function menu() {
   <div class="menu">
     <button class="tile wide t-alert" onclick="showAlerts()"><div class="ic">🚨</div><div><b>${T("Alerts", "التنبيهات")}</b><span>${T("Photo, place, directions: tap to go", "صورة، مكان، اتجاهات: اضغط للذهاب")}</span></div>${open ? `<div class="badge">${open}</div>` : ""}</button>
     <button class="tile wide" onclick="showMap()"><div class="ic">🗺️</div><div><b>${T("Live map", "الخريطة المباشرة")}</b><span>${T("Every alert on the map", "كل التنبيهات على الخريطة")}</span></div></button>
+    <button class="tile wide" onclick="showBeaches()"><div class="ic">📍</div><div><b>${T("My beaches", "شواطئي")}</b><span>${T("Stand on a beach and save it with GPS", "قف على الشاطئ واحفظه بالموقع")}</span></div></button>
   </div>
   <p class="muted" style="text-align:center;margin-top:16px">🔔 ${T("Keep open: new alerts ring and vibrate.", "اتركه مفتوحاً: التنبيهات الجديدة ترن وتهتز.")}</p>
   ${installCard(false)}
@@ -1053,6 +1054,7 @@ function drawMap(fit) {
   layChips(); if (!gmap) return;
   Object.values(layers).forEach(l => gmap.removeLayer(l)); layers = {}; mkById = {};
   const D = mapData || {}, pts = [];
+  if (D.beaches && D.beaches.length) { layers.beaches = Lf.layerGroup(D.beaches.map(b => Lf.circle([b.lat, b.lng], { radius: b.km * 1000, color: "#1E6E6E", weight: 1, fillOpacity: .06 }).bindTooltip("🏖️ " + b.name))); layers.beaches.addTo(gmap); }
   if (showOn.bins) { layers.bins = Lf.layerGroup((D.bins || []).map(b => Lf.circleMarker([b.lat, b.lng], { radius: b.src === "tadweer" ? 4 : 7, color: "#fff", weight: b.src === "tadweer" ? 1 : 2, fillColor: b.src === "tadweer" ? "#8AA4AC" : "#2F5D6A", fillOpacity: .95 })
       .bindPopup(`<div class="pop"><b>🗑️ ${esc(b.name || T("Bin", "حاوية"))}</b><br><small>${b.src === "tadweer" ? T("Official Tadweer bin", "حاوية رسمية - تدوير") : T("Tagged by the guard", "سجّلها الحارس")}</small>${b.src !== "tadweer" ? `<img data-k="bin_${esc(b.id)}" alt="">` : ""}<br><a href="${mapsDir(b.lat, b.lng)}" target="_blank" rel="noopener">🧭 ${T("Directions", "الاتجاهات")}</a></div>`))).addTo(gmap); }
   if (showOn.cleanups) { layers.cleanups = Lf.layerGroup((D.collects || []).filter(c => c.lat != null).map(c => { pts.push([c.lat, c.lng]); const m = Lf.marker([c.lat, c.lng], { icon: mkIcon(c.status === "done" ? "clean" : "grey", "♻️", 30) })
@@ -1177,6 +1179,47 @@ function ringAlarm(urgent) {
   try { navigator.vibrate && navigator.vibrate(urgent ? [400, 150, 400, 150, 400] : [300]); } catch {}
   try { const A = new (window.AudioContext || window.webkitAudioContext)(), o = A.createOscillator(), g = A.createGain(); o.connect(g); g.connect(A.destination); o.frequency.value = urgent ? 880 : 660; g.gain.value = .2; o.start(); o.stop(A.currentTime + (urgent ? .9 : .4)); } catch {}
 }
+
+// ----- MY BEACHES: the guard stands on a beach and saves it (name + GPS + size); alerts then show the beach name -----
+let beachesList = [];
+async function showBeaches() {
+  view = "beaches"; startGps();
+  main.innerHTML = sub("📍 " + T("My beaches", "شواطئي")) + `<div class="card">
+      <h3 style="margin-top:0">➕ ${T("Save the beach you are on", "احفظ الشاطئ الذي أنت عليه")}</h3>
+      <p class="muted">${T("Stand in the middle of the beach, write its name and press Save. Alerts inside this area will show the beach name.", "قف في وسط الشاطئ واكتب اسمه واضغط حفظ. ستظهر التنبيهات داخل هذه المنطقة باسم الشاطئ.")}</p>
+      <label for="bName">${T("Beach name", "اسم الشاطئ")}</label><input id="bName" maxlength="50" placeholder="${T("e.g. Kite Beach", "مثال: شاطئ الطائرات الورقية")}">
+      <label for="bKm">${T("Size of the beach area", "حجم منطقة الشاطئ")}</label>
+      <select id="bKm"><option value="0.5">500 m</option><option value="1" selected>1 km</option><option value="2">2 km</option><option value="4">4 km</option></select>
+      <p class="muted" id="bGps">📡 ${T("Finding your location…", "جارٍ تحديد موقعك…")}</p>
+      <button class="btn teal" id="bSave" onclick="saveBeach()">📍 ${T("Save this beach here", "احفظ هذا الشاطئ هنا")}</button></div>
+    <div id="blist"><div class="card"><p>⏳</p></div></div>`;
+  const tickGps = () => { const g = document.getElementById("bGps"); if (!g) return; g.textContent = here ? `✅ ${T("Location found", "تم تحديد الموقع")} (±${Math.round(here.acc || 0)} m)` : "📡 " + T("Finding your location… allow location if asked.", "جارٍ تحديد موقعك… اسمح بالموقع إذا طُلب."); if (view === "beaches") setTimeout(tickGps, 1500); };
+  tickGps(); loadBeaches();
+}
+async function loadBeaches() {
+  try { const r = await api("s.alerts", here ? { lat: here.lat, lng: here.lng } : {}); beachesList = r.beaches || []; } catch (e) { beachesList = []; }
+  const L0 = document.getElementById("blist"); if (!L0) return;
+  L0.innerHTML = beachesList.length ? beachesList.map(b => `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px">
+      <div><b>🏖️ ${esc(b.name)}</b><br><small class="muted">${b.lat.toFixed(5)}, ${b.lng.toFixed(5)} · ${b.km >= 1 ? b.km + " km" : Math.round(b.km * 1000) + " m"}</small></div>
+      <div style="display:flex;gap:6px"><a class="btn ghost" style="margin:0;padding:8px 10px" href="${mapsDir(b.lat, b.lng)}" target="_blank" rel="noopener">🧭</a>
+      <button class="btn ghost" style="margin:0;padding:8px 10px;color:var(--red)" onclick="delBeach('${esc(b.id)}')" aria-label="${T("Remove", "إزالة")}">🗑️</button></div></div></div>`).join("")
+    : `<div class="card"><p class="muted">${T("No beaches saved yet.", "لا توجد شواطئ محفوظة بعد.")}</p></div>`;
+}
+async function saveBeach() {
+  const name = ($("#bName").value || "").trim();
+  if (!name) return toast(T("Write the beach name.", "اكتب اسم الشاطئ."));
+  let pos = here;
+  if (!pos) pos = await new Promise(res => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), () => res(null), { enableHighAccuracy: true, timeout: 12000 }) : res(null));
+  if (!pos) return toast(T("Location is off. Allow location and try again.", "الموقع مغلق. اسمح بالموقع وحاول مرة أخرى."), 4000);
+  const b = $("#bSave"); b.disabled = true;
+  try { await api("a.beachAdd", { name, lat: pos.lat, lng: pos.lng, km: +$("#bKm").value }); $("#bName").value = ""; toast("✅ " + T("Beach saved", "تم حفظ الشاطئ")); loadBeaches(); }
+  catch (e) { toast(errT(e.message)); }
+  b.disabled = false;
+}
+async function delBeach(id) {
+  if (!confirm(T("Remove this beach?", "إزالة هذا الشاطئ؟"))) return;
+  try { await api("a.beachRemove", { id }); loadBeaches(); } catch (e) { toast(errT(e.message)); }
+}
 function showAlerts() { view = "alerts"; startGps(); main.innerHTML = sub("🚨 " + T("Dangerous alerts", "تنبيهات خطرة")) + `<div id="alist"><div class="card"><p>⏳</p></div></div>`; loadAlerts(true); }
 function alertCard(a) {
   const d = here && a.lat != null ? dist(here.lat, here.lng, a.lat, a.lng) : null;
@@ -1197,6 +1240,7 @@ function alertCard(a) {
       ${a.bring ? `<div class="rrow"><span>🧰 ${T("Bring", "أحضر")}</span><div>${esc(a.bring)}</div></div>` : ""}
       ${a.note ? `<div class="rrow"><span>💬 ${T("Visitor note", "ملاحظة الزائر")}</span><div>${esc(a.note)}</div></div>` : ""}
       <div class="rrow"><span>🕒 ${T("Reported", "وقت البلاغ")}</span><div>${new Date(a.time).toLocaleString(LANG === "ar" ? "ar-AE" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${ago(a.time)}</div></div>
+      ${a.beach ? `<div class="rrow"><span>🏖️ ${T("Beach", "الشاطئ")}</span><div><b>${esc(a.beach)}</b></div></div>` : ""}
       <div class="rrow"><span>📍 ${T("Location", "الموقع")}</span><div>${a.approx ? T("Approximate (visitor's GPS was off)", "تقريبي (موقع الزائر كان مغلقاً)") : `${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}${a.acc ? ` (± ${Math.round(a.acc)} m)` : ""}`}${d != null ? `<br><b>${fmtD(d)}</b> ${T("from you", "منك")}` : ""}</div></div>
       <div class="rrow"><span>📋 ${T("Status", "الحالة")}</span><div>${a.status === "done" ? "✅ " + T("Solved", "تم الحل") : a.status === "accepted" ? "🏃 " + T("A guard is on the way", "حارس في الطريق") : "🆕 " + T("New", "جديد")}</div></div>
     </div>
